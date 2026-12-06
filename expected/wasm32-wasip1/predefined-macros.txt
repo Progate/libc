@@ -438,7 +438,7 @@
 #define CPU_EQUAL_S(size,set1,set2) (!(memcmp)(set1,set2,size))
 #define CPU_FREE(set) (free)(set)
 #define CPU_ISSET(i,set) CPU_ISSET_S(i,sizeof(cpu_set_t),set)
-#define CPU_ISSET_S(i,size,set) __CPU_op_S(i, size, set, &)
+#define CPU_ISSET_S(i,size,set) (!!__CPU_op_S(i, size, set, &))
 #define CPU_OR(d,s1,s2) CPU_OR_S(sizeof(cpu_set_t),d,s1,s2)
 #define CPU_OR_S(a,b,c,d) __CPU_OR_S(a,b,c,d)
 #define CPU_SET(i,set) CPU_SET_S(i,sizeof(cpu_set_t),set)
@@ -1136,8 +1136,13 @@
 #define EX_USAGE 64
 #define EX__BASE 64
 #define EX__MAX 78
+#define FALLOC_FL_COLLAPSE_RANGE 8
+#define FALLOC_FL_INSERT_RANGE 32
 #define FALLOC_FL_KEEP_SIZE 1
 #define FALLOC_FL_PUNCH_HOLE 2
+#define FALLOC_FL_UNSHARE_RANGE 64
+#define FALLOC_FL_WRITE_ZEROES 128
+#define FALLOC_FL_ZERO_RANGE 16
 #define FAPPEND O_APPEND
 #define FASYNC O_ASYNC
 #define FD_CLOEXEC 1
@@ -7843,6 +7848,7 @@
 #define __DEFINED_pthread_spinlock_t 
 #define __DEFINED_pthread_t 
 #define __DEFINED_ptrdiff_t 
+#define __DEFINED_reclen_t 
 #define __DEFINED_register_t 
 #define __DEFINED_regoff_t 
 #define __DEFINED_sa_family_t 
@@ -8025,6 +8031,7 @@
 #define __NEED_pthread_spinlock_t 
 #define __NEED_pthread_t 
 #define __NEED_ptrdiff_t 
+#define __NEED_reclen_t 
 #define __NEED_register_t 
 #define __NEED_regoff_t 
 #define __NEED_sa_family_t 
