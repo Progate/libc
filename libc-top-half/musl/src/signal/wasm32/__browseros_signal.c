@@ -53,12 +53,6 @@ static inline void set_stack_pointer(uintptr_t sp)
 	                 "global.set __stack_pointer\n" : : "r"(sp));
 }
 
-/* 代わりのシグナルスタックへ初めて移るときの、移る前の通常のスタックの頭。SA_ONSTACK でないシグナルが
- * 代わりのスタックの上のハンドラを割り込んだとき、Linux は通常のスタックでハンドラを呼ぶ。wasm の
- * カーネルは通常のスタックの頭を覚えていないので、配り手がスレッドごとに控える。入れ子の配りは
- * 呼び出しのあいだだけ差し替え、戻ったところで元に戻す（下の invoke_handler の呼び出し側） */
-static _Thread_local uintptr_t interrupted_sp;
-
 /* ハンドラを呼ぶ直前に linear memory のスタックを差し替える。wasm の制御の積み重なりは linear memory に無いので、
  * 戻り先はこの関数に残る。noinline は、差し替えと呼び出しが配り手の大きなフレームへ畳み込まれないようにするため */
 __attribute__((noinline))
@@ -71,21 +65,13 @@ static void invoke_handler(uintptr_t target, int use_siginfo, uintptr_t handler,
 	if (target) set_stack_pointer(old);
 }
 
-/* ハンドラをどの linear memory のスタックで呼ぶか。代わりのスタックの上から SA_ONSTACK のものを呼ぶときは、
- * Linux と同じく頭へ戻らずいまの位置から続ける（target 0）。代わりのスタックの上から SA_ONSTACK でないものを
- * 呼ぶときは、控えてある通常のスタックへ戻す */
-static uintptr_t handler_stack(const struct frame *frame, uintptr_t current, int *updates_interrupted)
+/* ハンドラをどの linear memory のスタックで呼ぶか。Linux の sigsp は、SA_ONSTACK で代わりのスタックの外に居るときだけ
+ * 登録した頭へ移し、それ以外はいまの SP をそのまま使う。したがって代わりのスタックの上で SA_ONSTACK でないシグナルを
+ * 受けた入れ子のハンドラも代わりのスタックに積まれ、そこから SA_ONSTACK のものを呼んでも頭へは戻らない */
+static uintptr_t handler_stack(const struct frame *frame)
 {
-	uintptr_t top;
-	*updates_interrupted = 0;
-	if (frame->alt_use) {
-		if (frame->alt_flags & SS_ONSTACK) return 0;
-		top = (uintptr_t)(frame->alt_sp + frame->alt_size) & ~(uintptr_t)15;
-		*updates_interrupted = 1;
-		return top;
-	}
-	if ((frame->alt_flags & SS_ONSTACK) && interrupted_sp) return interrupted_sp;
-	(void)current;
+	if (frame->alt_use && !(frame->alt_flags & SS_ONSTACK))
+		return (uintptr_t)(frame->alt_sp + frame->alt_size) & ~(uintptr_t)15;
 	return 0;
 }
 
@@ -113,13 +99,8 @@ int __browseros_deliver_signals(int hint)
 		info.si_uid = frame.uid;
 		info.si_status = frame.status;
 		memcpy(&uc.uc_sigmask, &frame.oldmask, sizeof frame.oldmask);
-		int updates_interrupted;
-		uintptr_t current = stack_pointer();
-		uintptr_t target = handler_stack(&frame, current, &updates_interrupted);
-		uintptr_t previous_interrupted = interrupted_sp;
-		if (updates_interrupted) interrupted_sp = current;
+		uintptr_t target = handler_stack(&frame);
 		invoke_handler(target, frame.flags & SA_SIGINFO, handler, frame.sig, &info, &uc);
-		interrupted_sp = previous_interrupted;
 		if (!(frame.flags & SA_RESTART)) restart = 0;
 		__syscall(SYS_rt_sigreturn, &frame);
 	}
