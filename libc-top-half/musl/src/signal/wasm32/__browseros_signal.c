@@ -35,6 +35,10 @@ struct frame {
 	uint32_t alt_size;
 	int32_t alt_flags;
 	int32_t alt_use;
+	/* SA_SIGINFO の ucontext.uc_stack.ss_flags。配信用の alt_flags（SS_ONSTACK の動的な判定）ではなく、
+	 * Linux が ucontext に残す sigaltstack(2) へ入れた登録時の旗 */
+	int32_t uc_flags;
+	int32_t pad3;
 };
 
 static inline uintptr_t stack_pointer(void)
@@ -99,6 +103,9 @@ int __browseros_deliver_signals(int hint)
 		info.si_uid = frame.uid;
 		info.si_status = frame.status;
 		memcpy(&uc.uc_sigmask, &frame.oldmask, sizeof frame.oldmask);
+		uc.uc_stack.ss_sp = (void *)(uintptr_t)frame.alt_sp;
+		uc.uc_stack.ss_size = frame.alt_size;
+		uc.uc_stack.ss_flags = frame.uc_flags;
 		uintptr_t target = handler_stack(&frame);
 		invoke_handler(target, frame.flags & SA_SIGINFO, handler, frame.sig, &info, &uc);
 		if (!(frame.flags & SA_RESTART)) restart = 0;
