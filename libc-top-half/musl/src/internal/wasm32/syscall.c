@@ -36,7 +36,7 @@ extern __attribute__((__weak__)) void *__browseros_fork_data(void);
 
 #define HANDLER_BIT 0x80000000UL
 /* 戻り値の上の 32 ビットに立つ「SA_RESTART でもやり直さない」の印（→ @progate/browser-os の
- * src/process/signal-channel.ts の NO_RESTART）。タイムアウト（SO_RCVTIMEO・SO_SNDTIMEO）のあるソケットの
+ * src/process/no-restart.ts の NO_RESTART）。タイムアウト（SO_RCVTIMEO・SO_SNDTIMEO）のあるソケットの
  * 待ちが切られたときに立つ。Linux はそれを -ERESTARTSYS ではなく -EINTR で返す（`sock_intr_errno`。signal(7)） */
 #define NO_RESTART_BIT (1ULL << 33)
 #define CLONE_VM 0x00000100
