@@ -35,6 +35,10 @@ __attribute__((__visibility__("hidden"))) int __browseros_deliver_signals(int);
 extern __attribute__((__weak__)) void *__browseros_fork_data(void);
 
 #define HANDLER_BIT 0x80000000UL
+/* 戻り値の上の 32 ビットに立つ「SA_RESTART でもやり直さない」の印（→ @progate/browser-os の
+ * src/process/signal-channel.ts の NO_RESTART）。タイムアウト（SO_RCVTIMEO・SO_SNDTIMEO）のあるソケットの
+ * 待ちが切られたときに立つ。Linux はそれを -ERESTARTSYS ではなく -EINTR で返す（`sock_intr_errno`。signal(7)） */
+#define NO_RESTART_BIT (1ULL << 33)
 #define CLONE_VM 0x00000100
 
 static unsigned long encode(unsigned long handler)
@@ -150,8 +154,9 @@ static long call(long n, long a, long b, long c, long d, long e, long f)
 			 * 戻ってからやり直すので、ハンドラは先に走っている）。ただし cp syscall の
 			 * 中で cancel が来ているならやり直さない。やり直すと -EINTR が
 			 * __syscall_cp_c に届かず、取り消しに進めない（Linux は PC を __cp_cancel へ
-			 * 書き換えて再開を止めるが、wasm にはそれが無い） */
-			if ((long)r == -EINTR && restart && restartable(n) && !cancel_in_cp())
+			 * 書き換えて再開を止めるが、wasm にはそれが無い）。カーネルがやり直さない印を立てた
+			 * -EINTR（タイムアウトのあるソケットの待ち）もやり直さない */
+			if ((long)r == -EINTR && !((uint64_t)r & NO_RESTART_BIT) && restart && restartable(n) && !cancel_in_cp())
 				continue;
 		}
 #endif
