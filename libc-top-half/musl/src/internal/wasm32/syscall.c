@@ -13,8 +13,10 @@
 #include <stdint.h>
 #include <signal.h>
 #include <string.h>
+#include <errno.h>
 #include "syscall.h"
 #include "ksigaction.h"
+#include "pthread_impl.h"
 
 __attribute__((__import_module__("browser_os_linux"), __import_name__("syscall")))
 int64_t __browseros_linux_syscall(int32_t, int64_t, int64_t, int64_t, int64_t, int64_t, int64_t);
@@ -86,23 +88,75 @@ static void restore_tls(void *base)
 }
 #endif
 
+#ifndef __wasi__
+/* cp syscall の中に居る間立つ印（→ src/thread/wasm32/syscall_cp.c） */
+extern hidden _Thread_local int __browseros_cancel_cp;
+
+/* やり直しを止める取り消しか: cp syscall の中で、処理されていない cancel が来ている。
+ * cancel disable なら cp syscall はこの道を通らない（__syscall_cp_c が素通しにする）ので、
+ * ここに来るときは enable。ハンドラの中で変えられているかもしれないので確かめ直す */
+static int cancel_in_cp(void)
+{
+	pthread_t self = __pthread_self();
+	return __browseros_cancel_cp && self->cancel
+	    && self->canceldisable != PTHREAD_CANCEL_DISABLE;
+}
+
+/* Linux が SA_RESTART でやり直す syscall（signal(7)「Interruption of system calls」。
+ * riscv32 の Linux の番号。poll・nanosleep・futex はやり直さないので入っていない） */
+static int restartable(long n)
+{
+	switch (n) {
+	case 63:  /* read */
+	case 64:  /* write */
+	case 65:  /* readv */
+	case 66:  /* writev */
+	case 29:  /* ioctl */
+	case 56:  /* openat */
+	case 95:  /* waitid */
+	case 32:  /* flock */
+	case 25:  /* fcntl64（F_SETLKW） */
+	case 242: /* accept4 */
+	case 207: /* recvfrom */
+	case 212: /* recvmsg */
+	case 206: /* sendto */
+	case 211: /* sendmsg */
+	case 116: /* syslog */
+		return 1;
+	}
+	return 0;
+}
+#endif
+
 static long call(long n, long a, long b, long c, long d, long e, long f)
 {
-	/* 数はどれも 32 ビットの long。カーネルは下の 32 ビットを読む */
-	int64_t r = __browseros_linux_syscall(n, a, b, c, d, e, f);
+	for (;;) {
+		/* 数はどれも 32 ビットの long。カーネルは下の 32 ビットを読む */
+		int64_t r = __browseros_linux_syscall(n, a, b, c, d, e, f);
 #ifndef __wasi__
-	/* シグナルが積まれているときは上の 32 ビットが立つ（→ spec.md の 9）。下の 32 ビットを結果として
-	 * 返す前にハンドラを走らせる。syscall を呼ばずに回り続ける間は届かないので、既定の動作と
-	 * SIGKILL・SIGSTOP はカーネルが届ける。
-	 *
-	 * 配る側（`__browseros_deliver_signals`）が呼ぶ browseros_sigdeliver と rt_sigreturn はこの検査を
-	 * 外す。配るものがまだ残っているとこれらの戻り値にも上の 32 ビットが立つので、検査すると
-	 * `__browseros_deliver_signals` が自分の syscall で再帰的に呼ばれ続け、ブロックされた保留がある間は
-	 * 終わらない。 */
-	if (n != 1024 /* SYS_browseros_sigdeliver */ && n != SYS_rt_sigreturn &&
-	    (uint64_t)r >> 32) __browseros_deliver_signals(0);
+		/* シグナルが積まれているときは上の 32 ビットが立つ（→ spec.md の 9）。下の 32 ビットを結果として
+		 * 返す前にハンドラを走らせる。syscall を呼ばずに回り続ける間は届かないので、既定の動作と
+		 * SIGKILL・SIGSTOP はカーネルが届ける。
+		 *
+		 * 配る側（`__browseros_deliver_signals`）が呼ぶ browseros_sigdeliver と rt_sigreturn はこの検査を
+		 * 外す。配るものがまだ残っているとこれらの戻り値にも上の 32 ビットが立つので、検査すると
+		 * `__browseros_deliver_signals` が自分の syscall で再帰的に呼ばれ続け、ブロックされた保留がある間は
+		 * 終わらない。 */
+		if (n != 1024 /* SYS_browseros_sigdeliver */ && n != SYS_rt_sigreturn &&
+		    (uint64_t)r >> 32) {
+			int restart = __browseros_deliver_signals(0);
+			/* -EINTR で終わり、走らせたハンドラがすべて SA_RESTART で、Linux がやり直す
+			 * syscall ならやり直す（カーネルの ERESTARTSYS と同じ。Linux はハンドラから
+			 * 戻ってからやり直すので、ハンドラは先に走っている）。ただし cp syscall の
+			 * 中で cancel が来ているならやり直さない。やり直すと -EINTR が
+			 * __syscall_cp_c に届かず、取り消しに進めない（Linux は PC を __cp_cancel へ
+			 * 書き換えて再開を止めるが、wasm にはそれが無い） */
+			if ((long)r == -EINTR && restart && restartable(n) && !cancel_in_cp())
+				continue;
+		}
 #endif
-	return (long)r;
+		return (long)r;
+	}
 }
 
 long __browseros_syscall(long n, long a, long b, long c, long d, long e, long f)
