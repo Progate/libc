@@ -4,7 +4,7 @@
 /*
  * Linux カーネルの UAPI ヘッダーが使う型（include/uapi/linux/types.h・asm-generic/int-ll64.h）。musl は Linux の UAPI
  * ヘッダーを持たない（実在の musl 配布では linux-headers パッケージが別に入る）が、BrowserOS のカーネルは ALSA の
- * 取り決めを Linux と同じ形で持つので、<sound/asound.h> が読むぶんだけここに置く。
+ * 取り決めを Linux と同じ形で持つので、<sound/asound.h> などが読む共通の型をここに置く。
  *
  * 型の幅は Linux の asm-generic と同じ（__u64 は unsigned long long）。__bitwise は sparse の印で、
  * コンパイラーには空になる

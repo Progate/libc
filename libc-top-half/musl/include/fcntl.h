@@ -58,6 +58,7 @@ int posix_fallocate(int, off_t, off_t);
 #define FD_CLOEXEC 1
 
 #define AT_FDCWD (-100)
+#define FD_FAILFS_ROOT (-10004)
 #define AT_SYMLINK_NOFOLLOW 0x100
 #define AT_REMOVEDIR 0x200
 #define AT_SYMLINK_FOLLOW 0x400
